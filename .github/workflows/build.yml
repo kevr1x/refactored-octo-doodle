@@ -127,72 +127,29 @@ jobs:
 
       - name: Patch MainActivity for Android back gesture
         run: |
-          python3 - <<'EOF'
-          import glob, os, re
-
-          matches = glob.glob("android/app/src/main/java/**/MainActivity.java", recursive=True)
-          if not matches:
-              print("MainActivity.java not found")
-              raise SystemExit(0)
-
-          main_java = matches[0]
-          pkg = "com.example.app"
-          try:
-              with open(main_java, "r", encoding="utf-8") as f:
-                  old = f.read()
-              m = re.search(r"package\s+([a-zA-Z0-9_.]+)\s*;", old)
-              if m:
-                  pkg = m.group(1)
-          except OSError:
-              pass
-
-          if pkg == "com.example.app":
-              gradle_path = "android/app/build.gradle"
-              if os.path.exists(gradle_path):
-                  with open(gradle_path, "r", encoding="utf-8") as f:
-                      g = f.read()
-                  m = re.search(r'namespace\s+"([^"]+)"', g)
-                  if m:
-                      pkg = m.group(1)
-
-          java_code = f"""package {pkg};
-
-import android.os.Bundle;
-import androidx.activity.OnBackPressedCallback;
-import com.getcapacitor.BridgeActivity;
-
-public class MainActivity extends BridgeActivity {{
-    @Override
-    protected void onCreate(Bundle savedInstanceState) {{
-        super.onCreate(savedInstanceState);
-        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {{
-            @Override
-            public void handleOnBackPressed() {{
-                if (getBridge() != null && getBridge().getWebView() != null) {{
-                    getBridge().getWebView().evaluateJavascript(
-                        "(function(){{try{{if(typeof window.__schedBack==='function'&&window.__schedBack())return '1';var e=new Event('backbutton',{{cancelable:true}});document.dispatchEvent(e);return '0';}}catch(err){{return '0';}}}})();",
-                        value -> {{
-                            if (!"\\"1\\"".equals(value)) {{
-                                setEnabled(false);
-                                MainActivity.super.onBackPressed();
-                                setEnabled(true);
-                            }}
-                        }}
-                    );
-                }} else {{
-                    setEnabled(false);
-                    MainActivity.super.onBackPressed();
-                    setEnabled(true);
-                }}
-            }}
-        }});
-    }}
-}}
-"""
-          with open(main_java, "w", encoding="utf-8") as f:
-              f.write(java_code)
-          print("Patched:", main_java, "package:", pkg)
-          EOF
+          MAIN_JAVA=$(find android/app/src/main/java -name "MainActivity.java" | head -n 1)
+          if [ -n "$MAIN_JAVA" ]; then
+            PKG=$(grep -oE 'package [a-zA-Z0-9_.]+' "$MAIN_JAVA" | head -n 1 | awk '{print $2}')
+            [ -z "$PKG" ] && PKG="com.example.app"
+            {
+              echo "package $PKG;"
+              echo "import android.os.Bundle;"
+              echo "import androidx.activity.OnBackPressedCallback;"
+              echo "import com.getcapacitor.BridgeActivity;"
+              echo "public class MainActivity extends BridgeActivity {"
+              echo "  @Override protected void onCreate(Bundle savedInstanceState) {"
+              echo "    super.onCreate(savedInstanceState);"
+              echo "    getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {"
+              echo "      @Override public void handleOnBackPressed() {"
+              echo "        if (getBridge() != null && getBridge().getWebView() != null) {"
+              echo '          getBridge().getWebView().evaluateJavascript("(function(){try{if(typeof window.__schedBack===\x27function\x27&&window.__schedBack())return \x271\x27;document.dispatchEvent(new Event(\x27backbutton\x27,{cancelable:true}));return \x270\x27;}catch(e){return \x270\x27;}})();", v -> { if (!"\"1\"".equals(v)) { setEnabled(false); MainActivity.super.onBackPressed(); setEnabled(true); } });'
+              echo "        } else { setEnabled(false); MainActivity.super.onBackPressed(); setEnabled(true); }"
+              echo "      }"
+              echo "    });"
+              echo "  }"
+              echo "}"
+            } > "$MAIN_JAVA"
+          fi
 
       - name: Sync Capacitor
         run: npx cap sync android
