@@ -79,7 +79,7 @@ jobs:
           except ImportError:
               has_pil = False
 
-          bg_rgba = (19, 32, 51, 255)
+          bg_rgba = (12, 12, 14, 255)
 
           for folder, px in sizes.items():
               out_dir = os.path.join(res_root, folder)
@@ -115,15 +115,60 @@ jobs:
           values_dir = os.path.join(res_root, "values")
           os.makedirs(values_dir, exist_ok=True)
           with open(os.path.join(values_dir, "ic_launcher_background.xml"), "w", encoding="utf-8") as f:
-              f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#132033</color>\n</resources>\n')
+              f.write('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#0c0c0e</color>\n</resources>\n')
 
           drawable_dir = os.path.join(res_root, "drawable")
           os.makedirs(drawable_dir, exist_ok=True)
           with open(os.path.join(drawable_dir, "ic_launcher_background.xml"), "w", encoding="utf-8") as f:
-              f.write('<?xml version="1.0" encoding="utf-8"?>\n<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">\n    <solid android:color="#132033" />\n</shape>\n')
+              f.write('<?xml version="1.0" encoding="utf-8"?>\n<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">\n    <solid android:color="#0c0c0e" />\n</shape>\n')
 
           print("Icons applied cleanly")
           EOF
+
+      - name: Patch MainActivity for Android back gesture
+        run: |
+          MAIN_JAVA=$(find android/app/src/main/java -name "MainActivity.java" | head -n 1)
+          if [ -n "$MAIN_JAVA" ]; then
+            PKG=$(grep -oE 'package [a-zA-Z0-9_.]+' "$MAIN_JAVA" 2>/dev/null | head -n 1 | awk '{print $2}')
+            if [ -z "$PKG" ]; then
+              PKG=$(grep -oE 'namespace "[^"]+"' android/app/build.gradle 2>/dev/null | head -n 1 | sed 's/namespace "//;s/"//')
+            fi
+            cat <<JAVA > "$MAIN_JAVA"
+package ${PKG:-com.example.app};
+
+import android.os.Bundle;
+import androidx.activity.OnBackPressedCallback;
+import com.getcapacitor.BridgeActivity;
+
+public class MainActivity extends BridgeActivity {
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (getBridge() != null && getBridge().getWebView() != null) {
+                    getBridge().getWebView().evaluateJavascript(
+                        "(function(){try{if(typeof window.__schedBack==='function'&&window.__schedBack())return '1';var e=new Event('backbutton',{cancelable:true});document.dispatchEvent(e);return '0';}catch(err){return '0';}})();",
+                        value -> {
+                            if (!"\\"1\\"".equals(value)) {
+                                setEnabled(false);
+                                MainActivity.super.onBackPressed();
+                                setEnabled(true);
+                            }
+                        }
+                    );
+                } else {
+                    setEnabled(false);
+                    MainActivity.super.onBackPressed();
+                    setEnabled(true);
+                }
+            }
+        });
+    }
+}
+JAVA
+          fi
 
       - name: Sync Capacitor
         run: npx cap sync android
@@ -138,4 +183,3 @@ jobs:
         with:
           name: app-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
-
