@@ -131,24 +131,40 @@ jobs:
           if [ -n "$MAIN_JAVA" ]; then
             PKG=$(grep -oE 'package [a-zA-Z0-9_.]+' "$MAIN_JAVA" | head -n 1 | awk '{print $2}')
             [ -z "$PKG" ] && PKG="com.example.app"
-            {
-              echo "package $PKG;"
-              echo "import android.os.Bundle;"
-              echo "import androidx.activity.OnBackPressedCallback;"
-              echo "import com.getcapacitor.BridgeActivity;"
-              echo "public class MainActivity extends BridgeActivity {"
-              echo "  @Override protected void onCreate(Bundle savedInstanceState) {"
-              echo "    super.onCreate(savedInstanceState);"
-              echo "    getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {"
-              echo "      @Override public void handleOnBackPressed() {"
-              echo "        if (getBridge() != null && getBridge().getWebView() != null) {"
-              echo '          getBridge().getWebView().evaluateJavascript("(function(){try{if(typeof window.__schedBack===\x27function\x27&&window.__schedBack())return \x271\x27;document.dispatchEvent(new Event(\x27backbutton\x27,{cancelable:true}));return \x270\x27;}catch(e){return \x270\x27;}})();", v -> { if (!"\"1\"".equals(v)) { setEnabled(false); MainActivity.super.onBackPressed(); setEnabled(true); } });'
-              echo "        } else { setEnabled(false); MainActivity.super.onBackPressed(); setEnabled(true); }"
-              echo "      }"
-              echo "    });"
-              echo "  }"
-              echo "}"
-            } > "$MAIN_JAVA"
+            export MAIN_JAVA PKG
+            python3 - <<'EOF'
+          import os
+          path = os.environ["MAIN_JAVA"]
+          pkg = os.environ["PKG"]
+          q = chr(39)
+          js = (
+              "(function(){try{if(typeof window.__schedBack===" + q + "function" + q +
+              "&&window.__schedBack())return " + q + "1" + q +
+              ";document.dispatchEvent(new Event(" + q + "backbutton" + q +
+              ",{cancelable:true}));return " + q + "0" + q +
+              ";}catch(e){return " + q + "0" + q + ";}})();"
+          )
+          lines = [
+              "package " + pkg + ";",
+              "import android.os.Bundle;",
+              "import androidx.activity.OnBackPressedCallback;",
+              "import com.getcapacitor.BridgeActivity;",
+              "public class MainActivity extends BridgeActivity {",
+              "  @Override protected void onCreate(Bundle savedInstanceState) {",
+              "    super.onCreate(savedInstanceState);",
+              "    getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {",
+              "      @Override public void handleOnBackPressed() {",
+              "        if (getBridge() != null && getBridge().getWebView() != null) {",
+              '          getBridge().getWebView().evaluateJavascript("' + js + '", v -> { if (!"\\"1\\"".equals(v)) { setEnabled(false); MainActivity.super.onBackPressed(); setEnabled(true); } });',
+              "        } else { setEnabled(false); MainActivity.super.onBackPressed(); setEnabled(true); }",
+              "      }",
+              "    });",
+              "  }",
+              "}",
+          ]
+          with open(path, "w", encoding="utf-8") as f:
+              f.write("\n".join(lines) + "\n")
+          EOF
           fi
 
       - name: Sync Capacitor
