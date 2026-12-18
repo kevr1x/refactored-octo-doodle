@@ -133,41 +133,45 @@ jobs:
             if [ -z "$PKG" ]; then
               PKG=$(grep -oE 'namespace "[^"]+"' android/app/build.gradle 2>/dev/null | head -n 1 | sed 's/namespace "//;s/"//')
             fi
-            cat <<JAVA > "$MAIN_JAVA"
-package ${PKG:-com.example.app};
+            cat <<'JAVA' > "$MAIN_JAVA"
+            package com.example.app;
 
-import android.os.Bundle;
-import androidx.activity.OnBackPressedCallback;
-import com.getcapacitor.BridgeActivity;
+            import android.os.Bundle;
+            import androidx.activity.OnBackPressedCallback;
+            import com.getcapacitor.BridgeActivity;
 
-public class MainActivity extends BridgeActivity {
-    @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
-            @Override
-            public void handleOnBackPressed() {
-                if (getBridge() != null && getBridge().getWebView() != null) {
-                    getBridge().getWebView().evaluateJavascript(
-                        "(function(){try{if(typeof window.__schedBack==='function'&&window.__schedBack())return '1';var e=new Event('backbutton',{cancelable:true});document.dispatchEvent(e);return '0';}catch(err){return '0';}})();",
-                        value -> {
-                            if (!"\\"1\\"".equals(value)) {
+            public class MainActivity extends BridgeActivity {
+                @Override
+                protected void onCreate(Bundle savedInstanceState) {
+                    super.onCreate(savedInstanceState);
+                    getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+                        @Override
+                        public void handleOnBackPressed() {
+                            if (getBridge() != null && getBridge().getWebView() != null) {
+                                getBridge().getWebView().evaluateJavascript(
+                                    "(function(){try{if(typeof window.__schedBack==='function'&&window.__schedBack())return '1';var e=new Event('backbutton',{cancelable:true});document.dispatchEvent(e);return '0';}catch(err){return '0';}})();",
+                                    value -> {
+                                        if (!"\"1\"".equals(value)) {
+                                            setEnabled(false);
+                                            MainActivity.super.onBackPressed();
+                                            setEnabled(true);
+                                        }
+                                    }
+                                );
+                            } else {
                                 setEnabled(false);
                                 MainActivity.super.onBackPressed();
                                 setEnabled(true);
                             }
                         }
-                    );
-                } else {
-                    setEnabled(false);
-                    MainActivity.super.onBackPressed();
-                    setEnabled(true);
+                    });
                 }
             }
-        });
-    }
-}
-JAVA
+            JAVA
+            sed -i 's/^[[:space:]]\{12\}//' "$MAIN_JAVA"
+            if [ -n "$PKG" ]; then
+              sed -i "s/package com.example.app;/package $PKG;/" "$MAIN_JAVA"
+            fi
           fi
 
       - name: Sync Capacitor
@@ -183,4 +187,3 @@ JAVA
         with:
           name: app-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
-
